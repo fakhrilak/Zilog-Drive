@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useRef, useState } from "react";
 import {
   Folder, CloudOff, CheckCircle2, ChevronRight, Eye, EyeOff, FolderPlus,
-  UploadCloud, RefreshCw, AlertCircle, Terminal, FileText, FileCode, FileArchive,
-  FileImage, FileVideo, FileAudio, FileJson, FileType2, File,
+  UploadCloud, RefreshCw, AlertCircle,
 } from "lucide-react";
 import type { FileEntry, Loc, TreeNode } from "../types";
-import { formatBytes, fmtDate, kindOf, getFileIconName, FILE_ICON_COLORS, parentOf } from "../utils";
+import { formatBytes, fmtDate, kindOf, parentOf } from "../utils";
 import { RED } from "../constants";
+import { FileTypeIcon } from "./FileTypeIcon";
 
 interface FileListProps {
   loc: Loc | null;
@@ -63,31 +62,6 @@ const SortHead = ({ k, label, cls, sortKey, sortAsc, onSortChange }: {
   </button>
 );
 
-const FileIcon = ({ it, big }: { it: FileEntry; big?: boolean }) => {
-  if (it.is_dir) {
-    const c = big ? "w-12 h-12" : "w-4 h-4";
-    return <Folder className={`${c} shrink-0 text-[#f0704e] fill-[#f0704e]/45`} strokeWidth={1.4} />;
-  }
-  const iconName = getFileIconName(it.name, false);
-  const color = FILE_ICON_COLORS[iconName];
-  const c = big ? "w-10 h-10" : "w-4 h-4";
-  const sw = big ? 1.4 : 1.8;
-  switch (iconName) {
-    case "shell": return <Terminal className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "pdf": return <FileText className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "python": case "rust": case "javascript": case "typescript": case "java":
-    case "go": case "c": case "html": case "css":
-      return <FileCode className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "archive": return <FileArchive className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "image": return <FileImage className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "video": return <FileVideo className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "audio": return <FileAudio className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "json": return <FileJson className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    case "markdown": case "text": return <FileType2 className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-    default: return <File className={`${c} shrink-0`} style={{ color }} strokeWidth={sw} />;
-  }
-};
-
 const ExtBadge = ({ name, isDir }: { name: string; isDir: boolean }) => {
   if (isDir) return null;
   const ext = name.includes(".") ? name.split(".").pop()!.toUpperCase() : "";
@@ -105,8 +79,8 @@ const Badges = ({ it, isSynced, locType }: { it: FileEntry; isSynced: (p: string
 );
 
 export function FileList({
-  loc, loading, error, visible, selected, viewMode, query, treeTick, showHidden, dragTarget,
-  onSelectItem, onSelectMany, onSetDragTarget, onInternalDrop, onOpenItem,
+  loc, loading, error, rows, visible, selected, viewMode, query, tree, showHidden, dragTarget,
+  onSelectItem, onSelectMany, onSetDragTarget, onInternalDrop, onOpenItem, onToggle,
   onRefresh, onPickUpload, onShowHiddenToggle, onNewFolder, onSetPanel,
   onContextMenu, onBreadcrumbClick, crumbs, title, isSynced, sortKey, sortAsc, onSortChange,
 }: FileListProps) {
@@ -123,72 +97,7 @@ export function FileList({
     isCopy: boolean;
   } | null>(null);
 
-  /* ===== STATE EXPAND LOKAL ===== */
-  const [localTree, setLocalTree] = useState<Record<string, TreeNode>>({});
-
-  const folderKey =
-    loc?.type === "local" ? `L:${loc.path}` :
-    loc?.type === "remote" ? `R:${loc.serverId}:${loc.path}` : "X";
-  useEffect(() => { setLocalTree({}); }, [folderKey, showHidden]);
-
-  const sortKids = (list: FileEntry[]) => {
-    const out = [...list];
-    out.sort((a, b) => {
-      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
-    });
-    return out;
-  };
-
-  useEffect(() => {
-    if (treeTick === 0 || !loc || (loc.type !== "local" && loc.type !== "remote")) return;
-    const openPaths = Object.keys(localTree);
-    if (openPaths.length === 0) return;
-
-    (async () => {
-      for (const p of openPaths) {
-        try {
-          const kids: FileEntry[] =
-            loc.type === "remote"
-              ? await invoke<FileEntry[]>("list_remote_dir", { serverId: loc.serverId, relPath: p })
-              : await invoke<FileEntry[]>("list_local_dir", { dirPath: p, showHidden });
-          setLocalTree((t) => (t[p] ? { ...t, [p]: { entries: sortKids(kids) } } : t));
-        } catch {}
-      }
-    })();
-  }, [treeTick]);
-
-  const handleToggle = async (it: FileEntry) => {
-    const p = it.path;
-    if (localTree[p]) {
-      setLocalTree((t) => { const n = { ...t }; delete n[p]; return n; });
-      return;
-    }
-    setLocalTree((t) => ({ ...t, [p]: { loading: true } }));
-    try {
-      const kids: FileEntry[] =
-        loc?.type === "remote"
-          ? await invoke<FileEntry[]>("list_remote_dir", { serverId: (loc as any).serverId, relPath: p })
-          : await invoke<FileEntry[]>("list_local_dir", { dirPath: p, showHidden });
-      setLocalTree((t) => ({ ...t, [p]: { entries: sortKids(kids) } }));
-    } catch (e) {
-      console.error("[toggle] fail", e);
-      setLocalTree((t) => ({ ...t, [p]: { entries: [] } }));
-    }
-  };
-
-  const treeRows = useMemo(() => {
-    const out: { it: FileEntry; depth: number }[] = [];
-    const walk = (list: FileEntry[], depth: number) => {
-      for (const it of list) {
-        out.push({ it, depth });
-        const node = localTree[it.path];
-        if (it.is_dir && node?.entries) walk(node.entries, depth + 1);
-      }
-    };
-    walk(visible, 0);
-    return out;
-  }, [visible, localTree]);
+  const treeRows = rows;
 
   /* ===== CLICK / SHIFT+CLICK / CMD+CLICK ===== */
   const handleRowClick = (it: FileEntry, e: React.MouseEvent) => {
@@ -396,7 +305,7 @@ export function FileList({
         ) : viewMode === "list" ? (
           treeRows.map(({ it, depth }) => {
             const on = selected.includes(it.path);
-            const exp = it.is_dir && localTree[it.path];
+            const exp = it.is_dir && tree[it.path];
             const expandable = it.is_dir && (loc?.type === "local" || loc?.type === "remote");
             const hot = dragTarget === `row:${it.path}`;
             return (
@@ -417,7 +326,7 @@ export function FileList({
                 <div className="col-span-6 flex items-center min-w-0 pr-2" style={{ paddingLeft: depth * 16 }}>
                   {expandable ? (
                     <button data-no-drag data-toggle-btn type="button"
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleToggle(it); }}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle(it); }}
                       onMouseDown={(e) => e.stopPropagation()}
                       className="w-4 h-4 flex items-center justify-center text-zinc-400 shrink-0 -ml-1 hover:text-white cursor-pointer focus:outline-none">
                       <ChevronRight className={`w-3 h-3 transition-transform duration-150 ${exp ? "rotate-90" : ""}`} />
@@ -427,10 +336,12 @@ export function FileList({
                     data-drag-handle={it.path}
                     className="inline-flex items-center min-w-0 max-w-full cursor-grab active:cursor-grabbing"
                   >
-                    <FileIcon it={it} />
+                    <FileTypeIcon it={it} />
                     <span className="truncate ml-1.5">{it.name}</span>
                   </span>
-                  <Badges it={it} isSynced={isSynced} locType={loc?.type ?? "local"} />
+                  <span className="inline-flex items-center gap-1 ml-2 shrink-0">
+                    <Badges it={it} isSynced={isSynced} locType={loc?.type ?? "local"} />
+                  </span>
                   {exp && exp.loading && <span className="ml-2 text-[10px] opacity-60">loading…</span>}
                 </div>
                 <div className={`col-span-3 text-[11px] truncate ${on ? "" : "text-zinc-400"}`}>{fmtDate(it.modified)}</div>
@@ -462,7 +373,7 @@ export function FileList({
                     data-drag-handle={it.path}
                     className={`relative p-1.5 rounded-lg cursor-grab active:cursor-grabbing ${on ? "bg-white/15" : ""} ${hot ? "ring-1 ring-sky-400/80 bg-sky-500/20" : ""}`}
                   >
-                    <FileIcon it={it} big />
+                    <FileTypeIcon it={it} big />
                     <ExtBadge name={it.name} isDir={it.is_dir} />
                     <div className="absolute -right-0.5 -bottom-0.5 flex"><Badges it={it} isSynced={isSynced} locType={loc?.type ?? "local"} /></div>
                   </div>
@@ -493,12 +404,12 @@ export function FileList({
           ))}
         </div>
         <div className="flex items-center gap-3 shrink-0 ml-3">
-          <button onClick={onNewFolder} className="hover:text-white" title="New Folder (⇧⌘N)"><FolderPlus className="w-3.5 h-3.5" /></button>
-          {loc?.type === "local" && (
-            <button onClick={onShowHiddenToggle} className={`${showHidden ? "text-sky-300" : "hover:text-white"}`} title="Show hidden files">
-              {showHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            </button>
+          {(loc?.type === "local" || loc?.type === "remote") && (
+            <button onClick={onNewFolder} className="hover:text-white" title="New Folder (⇧⌘N)"><FolderPlus className="w-3.5 h-3.5" /></button>
           )}
+          <button onClick={onShowHiddenToggle} className={`${showHidden ? "text-sky-300" : "hover:text-white"}`} title={showHidden ? "Hide hidden files" : "Show hidden files"}>
+            {showHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+          </button>
           {loc?.type === "remote" && <button onClick={onPickUpload} className="hover:text-white" title="Upload files"><UploadCloud className="w-3.5 h-3.5" /></button>}
           <button onClick={onRefresh} className="hover:text-white" title="Refresh"><RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /></button>
           <span>{selected.length ? `${selected.length} of ${treeRows.length} selected` : `${visible.length} items`}</span>

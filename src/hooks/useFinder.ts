@@ -75,14 +75,18 @@ export function useFinder() {
   hiddenRef.current = showHidden;
   const sortRef = useRef(sort);
   sortRef.current = sort;
+  const expandedKeysRef = useRef(expandedKeys);
+  expandedKeysRef.current = expandedKeys;
   const dragDataRef = useRef<DragData | null>(null);
   const isInternalDragRef = useRef(false);
   const clipboardRef = useRef<ExtendedClipboard | null>(null);
   clipboardRef.current = clipboard;
+  const toastTimerRef = useRef<number | undefined>(undefined);
 
   const flash = useCallback((m: string) => {
     setToast(m);
-    setTimeout(() => setToast(""), 2200);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(""), 2200);
   }, []);
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? null;
@@ -132,8 +136,9 @@ export function useFinder() {
             is_icloud_stub: false,
           }));
         if (rid === reqId.current) setEntries(list);
-        if (preserveTree && expandedKeys.size > 0) {
-          const keysToRefetch = Array.from(expandedKeys);
+        if (preserveTree && expandedKeysRef.current.size > 0) {
+          const keysToRefetch = Array.from(expandedKeysRef.current);
+          const currentSortList = makeSortList(sortRef.current);
           for (const key of keysToRefetch) {
             try {
               let kids: FileEntry[];
@@ -148,7 +153,7 @@ export function useFinder() {
                   relPath: key,
                 });
               else continue;
-              setTree((t) => ({ ...t, [key]: { entries: sortList(kids) } }));
+              setTree((t) => ({ ...t, [key]: { entries: currentSortList(kids) } }));
             } catch {}
           }
         }
@@ -161,7 +166,7 @@ export function useFinder() {
         if (rid === reqId.current) setLoading(false);
       }
     },
-    [expandedKeys, sortList]
+    []
   );
 
   /* ---------- navigation ---------- */
@@ -295,7 +300,7 @@ export function useFinder() {
         } catch {}
         return;
       }
-      if (it.is_dir || !it.name.includes(".")) {
+      if (it.is_dir) {
         go({ ...loc, path: it.path } as Loc);
         return;
       }
@@ -352,21 +357,26 @@ export function useFinder() {
   /* ---------- derived ---------- */
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = q ? entries.filter((e) => e.name.toLowerCase().includes(q)) : entries;
+    let list = showHidden ? entries : entries.filter((e) => !e.name.startsWith("."));
+    if (q) list = list.filter((e) => e.name.toLowerCase().includes(q));
     return sortList(list);
-  }, [entries, query, sortList]);
+  }, [entries, query, showHidden, sortList]);
 
   const rows = useMemo(() => {
     const out: { it: FileEntry; depth: number }[] = [];
     const walk = (list: FileEntry[], depth: number) => {
       for (const it of list) {
         out.push({ it, depth });
-        if (it.is_dir && tree[it.path]?.entries) walk(tree[it.path].entries!, depth + 1);
+        const node = tree[it.path];
+        if (it.is_dir && node?.entries) {
+          const kids = showHidden ? node.entries : node.entries.filter((e) => !e.name.startsWith("."));
+          walk(sortList(kids), depth + 1);
+        }
       }
     };
     walk(visible, 0);
     return out;
-  }, [visible, tree]);
+  }, [visible, tree, sortList, showHidden]);
 
   const crumbs = useMemo(() => {
     if (!loc) return [];

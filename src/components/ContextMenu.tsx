@@ -96,7 +96,9 @@ export function ContextMenu({
     >
       {!it ? (
         <>
-          <Item label="New Folder" onClick={onNewFolder} />
+          {(loc?.type === "local" || loc?.type === "remote") && (
+            <Item label="New Folder" onClick={onNewFolder} />
+          )}
           <Item label="Refresh" onClick={onRefresh} />
           {loc?.type === "remote" && <Item label="Upload files…" onClick={onPickUpload} />}
           {canUp && <Item label="Enclosing Folder" onClick={onGoUp} />}

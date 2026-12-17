@@ -112,6 +112,7 @@ function FinderApp() {
           canBack={f.canBack}
           canFwd={f.canFwd}
           viewMode={f.viewMode}
+          showHidden={f.showHidden}
           showSearch={f.showSearch}
           query={f.query}
           loading={f.loading}
@@ -121,6 +122,12 @@ function FinderApp() {
           sc={f.sc}
           onStep={f.step}
           onViewMode={f.setViewMode}
+          onShowHiddenToggle={() => {
+            const n = !f.showHidden;
+            (f.hiddenRef as React.MutableRefObject<boolean>).current = n;
+            f.setShowHidden(n);
+            f.refresh();
+          }}
           onSearchToggle={() => f.setShowSearch((s) => !s)}
           onQueryChange={f.setQuery}
           onSearchBlur={() => {

@@ -7,6 +7,8 @@ import {
   Search,
   RefreshCw,
   Plus,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import type { Loc, Tab, LocalShortcuts, Panel } from "../types";
 
@@ -18,6 +20,7 @@ interface ToolbarProps {
   canBack: boolean;
   canFwd: boolean;
   viewMode: "list" | "icons";
+  showHidden: boolean;
   showSearch: boolean;
   query: string;
   loading: boolean;
@@ -27,6 +30,7 @@ interface ToolbarProps {
   sc: LocalShortcuts;
   onStep: (d: number) => void;
   onViewMode: (m: "list" | "icons") => void;
+  onShowHiddenToggle: () => void;
   onSearchToggle: () => void;
   onQueryChange: (q: string) => void;
   onSearchBlur: () => void;
@@ -61,6 +65,7 @@ export function Toolbar({
   canBack,
   canFwd,
   viewMode,
+  showHidden,
   showSearch,
   query,
   syncing,
@@ -69,6 +74,7 @@ export function Toolbar({
   sc,
   onStep,
   onViewMode,
+  onShowHiddenToggle,
   onSearchToggle,
   onQueryChange,
   onSearchBlur,
@@ -129,6 +135,13 @@ export function Toolbar({
                 <List className="w-3.5 h-3.5" />
               </button>
             </div>
+            <button
+              onClick={onShowHiddenToggle}
+              className={`${iconBtn} ${showHidden ? "text-sky-300 border-sky-400/40 bg-sky-500/15" : "text-zinc-300"}`}
+              title={showHidden ? "Hide hidden files" : "Show hidden files"}
+            >
+              {showHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            </button>
             {showSearch ? (
               <div className="relative shrink-0">
                 <input

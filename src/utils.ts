@@ -8,14 +8,31 @@ export const formatBytes = (b: number): string => {
   return `${(b / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
 };
 
-export const fmtDate = (s: string): string => {
-  if (!s) return "";
+const MONTHS: Record<string, number> = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+export const parseModifiedDate = (s: string): Date | null => {
+  if (!s || s === "-") return null;
+  const localMatch = /^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})$/.exec(s.trim());
+  if (localMatch) {
+    const [, day, mon, year, hour, min] = localMatch;
+    const m = MONTHS[mon.toLowerCase()];
+    if (m !== undefined) {
+      return new Date(Number(year), m, Number(day), Number(hour), Number(min));
+    }
+  }
   const d = new Date(s);
-  if (isNaN(d.getTime())) return s;
+  return isNaN(d.getTime()) ? null : d;
+};
+
+export const fmtDate = (s: string): string => {
+  if (!s || s === "-") return s === "-" ? "--" : "";
+  const d = parseModifiedDate(s);
+  if (!d) return s;
   const now = new Date();
-  const time = d
-    .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
-    .replace(":", ".");
+  const time = `${String(d.getHours()).padStart(2, "0")}.${String(d.getMinutes()).padStart(2, "0")}`;
   const yest = new Date(now);
   yest.setDate(now.getDate() - 1);
   if (d.toDateString() === now.toDateString()) return `Today at ${time}`;
@@ -36,10 +53,14 @@ export const makeSortList = (sort: { key: SortKey; asc: boolean }) => (list: Fil
   const dir = sort.asc ? 1 : -1;
   const out = [...list];
   out.sort((a, b) => {
-    if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+    if (sort.key !== "modified" && a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
     let r = 0;
     if (sort.key === "size") r = a.size - b.size;
-    else if (sort.key === "modified") r = a.modified.localeCompare(b.modified);
+    else if (sort.key === "modified") {
+      const ta = parseModifiedDate(a.modified)?.getTime() ?? 0;
+      const tb = parseModifiedDate(b.modified)?.getTime() ?? 0;
+      r = ta - tb;
+    }
     else if (sort.key === "kind") r = kindOf(a).localeCompare(kindOf(b));
     if (r === 0) r = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
     return r * dir;
@@ -66,17 +87,18 @@ export const getFileIconName = (name: string, isDir: boolean): FileIconName => {
 
   if (/^(sh|bash|zsh|fish|csh|ksh)$/.test(ext)) return "shell";
   if (ext === "pdf") return "pdf";
-  if (ext === "py" || ext === "pyw") return "python";
+  if (ext === "py" || ext === "pyw" || ext === "ipynb") return "python";
   if (ext === "rs") return "rust";
   if (/^(js|mjs|cjs|jsx)$/.test(ext)) return "javascript";
   if (/^(ts|tsx|mts|cts)$/.test(ext)) return "typescript";
-  if (ext === "java" || ext === "kt" || ext === "scala") return "java";
-  if (/^(tar|gz|tgz|zip|rar|7z|bz2|xz|zst|dmg|iso)$/.test(ext) || /\.(tar\.gz|tar\.bz2|tar\.xz)$/i.test(name)) return "archive";
+  if (/^(java|jar|war|class|kt|kts|scala)$/.test(ext)) return "java";
+  if (/^(tar|gz|tgz|zip|rar|7z|bz2|xz|zst|dmg|iso|pkg|deb|rpm|apk)$/.test(ext) || /\.(tar\.gz|tar\.bz2|tar\.xz|tar\.zst)$/i.test(lower)) return "archive";
   if (/^(png|jpg|jpeg|gif|svg|webp|bmp|ico|tiff|heic|avif)$/.test(ext)) return "image";
   if (/^(mp4|mov|avi|mkv|wmv|flv|webm|m4v|mpg|mpeg)$/.test(ext)) return "video";
   if (/^(mp3|wav|flac|aac|ogg|wma|m4a|opus|aiff)$/.test(ext)) return "audio";
-  if (/^(json|yaml|yml|toml|xml|plist)$/.test(ext)) return "json";
-  if (/^(md|markdown|rst|txt|log)$/.test(ext)) return "markdown";
+  if (/^(json|yaml|yml|toml|xml|plist|env|ini|conf)$/.test(ext)) return "json";
+  if (/^(md|markdown|rst)$/.test(ext)) return "markdown";
+  if (/^(txt|log|csv|tsv|sql)$/.test(ext)) return "text";
   if (/^(html|htm|shtml|xhtml)$/.test(ext)) return "html";
   if (/^(css|scss|sass|less|styl)$/.test(ext)) return "css";
   if (ext === "go") return "go";
